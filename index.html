@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蛇岛探险 - Snake Island Adventure</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'Microsoft YaHei', 'SimHei', Arial, sans-serif;
+  overflow: hidden;
+}
+canvas {
+  border: 3px solid #2d5a27;
+  border-radius: 8px;
+  box-shadow: 0 0 30px rgba(45, 90, 39, 0.5);
+  cursor: none;
+}
+#ui-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+#start-screen, #shop-screen, #death-screen {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(20, 40, 20, 0.95);
+  border: 2px solid #4a8c3f;
+  border-radius: 16px;
+  padding: 40px;
+  text-align: center;
+  color: #e0e0e0;
+  pointer-events: auto;
+  z-index: 10;
+  min-width: 400px;
+}
+#shop-screen { min-width: 500px; display: none; }
+#death-screen { display: none; }
+h1 { color: #6fcf57; font-size: 2.2em; margin-bottom: 10px; text-shadow: 0 0 10px rgba(111,207,87,0.5); }
+h2 { color: #6fcf57; font-size: 1.6em; margin-bottom: 20px; }
+p { color: #b0c4a8; margin: 8px 0; font-size: 1em; line-height: 1.6; }
+.btn {
+  display: inline-block;
+  padding: 12px 36px;
+  margin: 8px;
+  background: linear-gradient(180deg, #4a8c3f, #2d5a27);
+  color: #fff;
+  border: 2px solid #6fcf57;
+  border-radius: 8px;
+  font-size: 1.1em;
+  cursor: pointer;
+  transition: all 0.3s;
+  font-family: inherit;
+}
+.btn:hover { background: linear-gradient(180deg, #6fcf57, #4a8c3f); transform: scale(1.05); }
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 20px 0;
+}
+.skin-card {
+  background: rgba(45, 90, 39, 0.3);
+  border: 2px solid #3a6b32;
+  border-radius: 10px;
+  padding: 15px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+.skin-card:hover { border-color: #6fcf57; background: rgba(45, 90, 39, 0.6); }
+.skin-card.owned { border-color: #ffd700; }
+.skin-card.active { border-color: #00ffcc; box-shadow: 0 0 15px rgba(0,255,204,0.4); }
+.skin-preview { width: 60px; height: 60px; margin: 0 auto 8px; border-radius: 50%; }
+.skin-name { color: #e0e0e0; font-size: 0.9em; font-weight: bold; }
+.skin-price { color: #ffd700; font-size: 0.85em; margin-top: 4px; }
+.controls-info { font-size: 0.85em; color: #8a9a82; margin-top: 15px; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="start-screen">
+  <h1>蛇岛探险</h1>
+  <p>你是一条小绿蛇，在神秘海岛的森林中探险</p>
+  <p>捕食猎物获取经验，不断成长变强！</p>
+  <p>收集金币，解锁炫酷皮肤！</p>
+  <br>
+  <button class="btn" onclick="startGame()">开始探险</button>
+  <div class="controls-info">
+    <p>WASD / 方向键 移动 | 空格 加速冲刺</p>
+    <p>B 打开商店 | ESC 关闭商店</p>
+  </div>
+</div>
+
+<div id="shop-screen">
+  <h2>皮肤商店</h2>
+  <p id="shop-coins" style="color:#ffd700; font-size:1.2em;">金币: 0</p>
+  <div class="skin-grid" id="skin-grid"></div>
+  <button class="btn" onclick="closeShop()">关闭 (ESC)</button>
+</div>
+
+<div id="death-screen">
+  <h2>你饿死了...</h2>
+  <p id="death-stats"></p>
+  <button class="btn" onclick="restartGame()">重新开始</button>
+</div>
+
+<script>
+// ==================== GAME CONFIG ====================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const WORLD_W = 2400;
+const WORLD_H = 1800;
+const VIEW_W = 960;
+const VIEW_H = 640;
+canvas.width = VIEW_W;
+canvas.height = VIEW_H;
+
+// ==================== SKINS ====================
+const SKINS = [
+  { id: 'green', name: '翠绿蛇', color1: '#2d8c2d', color2: '#1a5c1a', belly: '#8fbc8f', price: 0, owned: true },
+  { id: 'golden', name: '金鳞蛇', color1: '#daa520', color2: '#b8860b', belly: '#ffe4b5', price: 50, owned: false },
+  { id: 'crimson', name: '赤焰蛇', color1: '#cc3333', color2: '#8b0000', belly: '#ff9999', price: 80, owned: false },
+  { id: 'azure', name: '碧海蛇', color1: '#2288cc', color2: '#155a8a', belly: '#87ceeb', price: 80, owned: false },
+  { id: 'shadow', name: '暗影蛇', color1: '#444444', color2: '#222222', belly: '#777777', price: 120, owned: false },
+  { id: 'royal', name: '帝王蛇', color1: '#8b008b', color2: '#4b0082', belly: '#dda0dd', price: 200, owned: false },
+];
+let activeSkin = 'green';
+
+// ==================== GAME STATE ====================
+let gameRunning = false;
+let shopOpen = false;
+
+let snake = null;
+let camera = { x: 0, y: 0 };
+let keys = {};
+let preys = [];
+let coins = [];
+let particles = [];
+let trees = [];
+let bushes = [];
+let rocks = [];
+let flowers = [];
+let waterTiles = [];
+
+// Experience & leveling
+const LEVELS = [0, 30, 80, 160, 300, 500, 800, 1200, 1800, 2600, 3600];
+const PREY_TYPES = {
+  mouse:  { name: '老鼠', exp: 10, coins: 2, speed: 1.2, size: 12, color: '#8B7355', hp: 1, minLevel: 0 },
+  bird:   { name: '小鸟', exp: 20, coins: 3, speed: 2.0, size: 14, color: '#CD853F', hp: 1, minLevel: 0 },
+  rabbit: { name: '兔子', exp: 35, coins: 5, speed: 1.5, size: 18, color: '#D2B48C', hp: 2, minLevel: 1 },
+  frog:   { name: '青蛙', exp: 15, coins: 2, speed: 1.8, size: 13, color: '#228B22', hp: 1, minLevel: 0 },
+  fish:   { name: '鱼',   exp: 25, coins: 4, speed: 1.6, size: 15, color: '#4682B4', hp: 1, minLevel: 1 },
+};
+
+// ==================== SNAKE CLASS ====================
+function createSnake() {
+  return {
+    x: WORLD_W / 2,
+    y: WORLD_H / 2,
+    angle: 0,
+    speed: 2.5,
+    baseSpeed: 2.5,
+    sprintSpeed: 4.5,
+    sprinting: false,
+    segments: [],
+    segmentCount: 15,
+    segmentSpacing: 8,
+    exp: 0,
+    level: 0,
+    totalExp: 0,
+    coins: 0,
+    hunger: 100,
+    hungerRate: 0.015,
+    kills: { mouse: 0, bird: 0, rabbit: 0, frog: 0, fish: 0 },
+    headSize: 10,
+    bodyWidth: 7,
+    tongueTimer: 0,
+    tongueOut: false,
+    eyeBlink: 0,
+    alive: true,
+  };
+}
+
+function initSnakeSegments() {
+  snake.segments = [];
+  for (let i = 0; i < snake.segmentCount; i++) {
+    snake.segments.push({
+      x: snake.x - i * snake.segmentSpacing,
+      y: snake.y
+    });
+  }
+}
+
+// ==================== WORLD GENERATION ====================
+function generateWorld() {
+  trees = [];
+  bushes = [];
+  rocks = [];
+  flowers = [];
+  waterTiles = [];
+
+  // Generate trees
+  for (let i = 0; i < 120; i++) {
+    let tx, ty, valid;
+    do {
+      tx = 60 + Math.random() * (WORLD_W - 120);
+      ty = 60 + Math.random() * (WORLD_H - 120);
+      valid = true;
+      for (const t of trees) {
+        if (Math.hypot(t.x - tx, t.y - ty) < 70) { valid = false; break; }
+      }
+    } while (!valid);
+    trees.push({
+      x: tx, y: ty,
+      trunk: 8 + Math.random() * 6,
+      canopyR: 25 + Math.random() * 20,
+      green: Math.floor(80 + Math.random() * 60),
+      type: Math.random() < 0.3 ? 'palm' : 'oak',
+      sway: Math.random() * Math.PI * 2,
+    });
+  }
+
+  // Bushes
+  for (let i = 0; i < 80; i++) {
+    bushes.push({
+      x: 30 + Math.random() * (WORLD_W - 60),
+      y: 30 + Math.random() * (WORLD_H - 60),
+      r: 12 + Math.random() * 10,
+      green: Math.floor(60 + Math.random() * 80),
+    });
+  }
+
+  // Rocks
+  for (let i = 0; i < 40; i++) {
+    rocks.push({
+      x: 30 + Math.random() * (WORLD_W - 60),
+      y: 30 + Math.random() * (WORLD_H - 60),
+      r: 8 + Math.random() * 12,
+      shade: Math.floor(90 + Math.random() * 50),
+    });
+  }
+
+  // Flowers
+  for (let i = 0; i < 100; i++) {
+    flowers.push({
+      x: 20 + Math.random() * (WORLD_W - 40),
+      y: 20 + Math.random() * (WORLD_H - 40),
+      color: ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#ff6fff','#ffffff'][Math.floor(Math.random()*6)],
+      size: 2 + Math.random() * 3,
+    });
+  }
+
+  // Water ponds (edges = beach/water)
+  for (let i = 0; i < 6; i++) {
+    waterTiles.push({
+      x: 100 + Math.random() * (WORLD_W - 200),
+      y: 100 + Math.random() * (WORLD_H - 200),
+      rx: 40 + Math.random() * 50,
+      ry: 30 + Math.random() * 40,
+      shimmer: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+// ==================== PREY / COINS ====================
+function spawnPrey() {
+  const types = Object.keys(PREY_TYPES);
+  while (preys.length < 18 + snake.level * 2) {
+    const type = types[Math.floor(Math.random() * types.length)];
+    const info = PREY_TYPES[type];
+    if (snake.level < info.minLevel && Math.random() > 0.3) continue;
+    let px, py;
+    if (type === 'fish') {
+      if (waterTiles.length === 0) continue;
+      const pond = waterTiles[Math.floor(Math.random() * waterTiles.length)];
+      px = pond.x + (Math.random() - 0.5) * pond.rx;
+      py = pond.y + (Math.random() - 0.5) * pond.ry;
+    } else {
+      px = 40 + Math.random() * (WORLD_W - 80);
+      py = 40 + Math.random() * (WORLD_H - 80);
+    }
+    preys.push({
+      x: px, y: py,
+      type: type,
+      vx: (Math.random() - 0.5) * info.speed,
+      vy: (Math.random() - 0.5) * info.speed,
+      hp: info.hp,
+      alert: false,
+      alertTimer: 0,
+      wanderTimer: Math.random() * 200,
+      animTimer: Math.random() * 100,
+    });
+  }
+}
+
+function spawnCoins() {
+  while (coins.length < 10 + snake.level * 2) {
+    coins.push({
+      x: 40 + Math.random() * (WORLD_W - 80),
+      y: 40 + Math.random() * (WORLD_H - 80),
+      value: Math.random() < 0.2 ? 5 : (Math.random() < 0.5 ? 2 : 1),
+      bobTimer: Math.random() * Math.PI * 2,
+      sparkle: 0,
+    });
+  }
+}
+
+// ==================== UPDATE ====================
+let time = 0;
+
+function update() {
+  if (!gameRunning || !snake.alive) return;
+  time++;
+
+  // Movement
+  let dx = 0, dy = 0;
+  if (keys['ArrowUp'] || keys['w'] || keys['W']) dy = -1;
+  if (keys['ArrowDown'] || keys['s'] || keys['S']) dy = 1;
+  if (keys['ArrowLeft'] || keys['a'] || keys['A']) dx = -1;
+  if (keys['ArrowRight'] || keys['d'] || keys['D']) dx = 1;
+
+  snake.sprinting = keys[' '] && snake.hunger > 10;
+  const currentSpeed = snake.sprinting ? snake.sprintSpeed : snake.speed;
+
+  if (dx !== 0 || dy !== 0) {
+    const targetAngle = Math.atan2(dy, dx);
+    let angleDiff = targetAngle - snake.angle;
+    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    snake.angle += angleDiff * 0.12;
+
+    snake.x += Math.cos(snake.angle) * currentSpeed;
+    snake.y += Math.sin(snake.angle) * currentSpeed;
+  }
+
+  // World bounds
+  snake.x = Math.max(15, Math.min(WORLD_W - 15, snake.x));
+  snake.y = Math.max(15, Math.min(WORLD_H - 15, snake.y));
+
+  // Update segments (follow the head)
+  if (snake.segments.length > 0) {
+    snake.segments[0].x = snake.x;
+    snake.segments[0].y = snake.y;
+    for (let i = 1; i < snake.segments.length; i++) {
+      const prev = snake.segments[i - 1];
+      const curr = snake.segments[i];
+      const dist = Math.hypot(prev.x - curr.x, prev.y - curr.y);
+      if (dist > snake.segmentSpacing) {
+        const angle = Math.atan2(prev.y - curr.y, prev.x - curr.x);
+        curr.x = prev.x - Math.cos(angle) * snake.segmentSpacing;
+        curr.y = prev.y - Math.sin(angle) * snake.segmentSpacing;
+      }
+    }
+  }
+
+  // Hunger
+  const hungerMult = snake.sprinting ? 3 : 1;
+  snake.hunger -= snake.hungerRate * hungerMult;
+  if (snake.hunger <= 0) {
+    snake.alive = false;
+    showDeathScreen();
+    return;
+  }
+
+  // Tongue animation
+  snake.tongueTimer++;
+  if (snake.tongueTimer > 60 + Math.random() * 40) {
+    snake.tongueOut = !snake.tongueOut;
+    snake.tongueTimer = 0;
+  }
+
+  // Eye blink
+  if (Math.random() < 0.005) snake.eyeBlink = 8;
+  if (snake.eyeBlink > 0) snake.eyeBlink--;
+
+  // Update preys
+  for (let i = preys.length - 1; i >= 0; i--) {
+    const p = preys[i];
+    const info = PREY_TYPES[p.type];
+    p.animTimer++;
+    p.wanderTimer--;
+
+    // Check if prey detects snake
+    const distToSnake = Math.hypot(p.x - snake.x, p.y - snake.y);
+    const detectRange = 120 + snake.level * -5;
+    if (distToSnake < detectRange) {
+      p.alert = true;
+      p.alertTimer = 120;
+      // Flee
+      const fleeAngle = Math.atan2(p.y - snake.y, p.x - snake.x);
+      p.vx = Math.cos(fleeAngle) * info.speed * 2;
+      p.vy = Math.sin(fleeAngle) * info.speed * 2;
+    } else if (p.alertTimer > 0) {
+      p.alertTimer--;
+      if (p.alertTimer <= 0) p.alert = false;
+    }
+
+    // Wander
+    if (!p.alert && p.wanderTimer <= 0) {
+      p.vx = (Math.random() - 0.5) * info.speed;
+      p.vy = (Math.random() - 0.5) * info.speed;
+      p.wanderTimer = 100 + Math.random() * 200;
+    }
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    // Keep in bounds
+    if (p.x < 20 || p.x > WORLD_W - 20) p.vx *= -1;
+    if (p.y < 20 || p.y > WORLD_H - 20) p.vy *= -1;
+    p.x = Math.max(20, Math.min(WORLD_W - 20, p.x));
+    p.y = Math.max(20, Math.min(WORLD_H - 20, p.y));
+
+    // Friction
+    if (!p.alert) {
+      p.vx *= 0.98;
+      p.vy *= 0.98;
+    }
+
+    // Collision with snake head
+    const eatRange = snake.headSize + info.size * 0.6;
+    if (distToSnake < eatRange) {
+      p.hp--;
+      if (p.hp <= 0) {
+        // Eat prey
+        snake.exp += info.exp;
+        snake.totalExp += info.exp;
+        snake.coins += info.coins;
+        snake.hunger = Math.min(100, snake.hunger + 15 + info.exp * 0.3);
+        snake.kills[p.type]++;
+
+        // Particles
+        for (let j = 0; j < 8; j++) {
+          particles.push({
+            x: p.x, y: p.y,
+            vx: (Math.random() - 0.5) * 4,
+            vy: (Math.random() - 0.5) * 4,
+            life: 30,
+            color: info.color,
+            size: 3 + Math.random() * 3,
+          });
+        }
+        // Exp text particle
+        particles.push({
+          x: p.x, y: p.y - 10,
+          vx: 0, vy: -1.5,
+          life: 50,
+          text: `+${info.exp} EXP`,
+          color: '#ffff00',
+          size: 12,
+        });
+        particles.push({
+          x: p.x + 15, y: p.y - 5,
+          vx: 0.5, vy: -1,
+          life: 45,
+          text: `+${info.coins} 金币`,
+          color: '#ffd700',
+          size: 11,
+        });
+
+        preys.splice(i, 1);
+        checkLevelUp();
+      }
+    }
+  }
+
+  // Update coins
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i];
+    c.bobTimer += 0.05;
+    c.sparkle += 0.1;
+    const distToSnake = Math.hypot(c.x - snake.x, c.y - snake.y);
+    if (distToSnake < snake.headSize + 12) {
+      snake.coins += c.value;
+      particles.push({
+        x: c.x, y: c.y - 10,
+        vx: 0, vy: -1.5,
+        life: 40,
+        text: `+${c.value} 金币`,
+        color: '#ffd700',
+        size: 13,
+      });
+      coins.splice(i, 1);
+    }
+  }
+
+  // Spawn more
+  spawnPrey();
+  spawnCoins();
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // Camera
+  camera.x = snake.x - VIEW_W / 2;
+  camera.y = snake.y - VIEW_H / 2;
+  camera.x = Math.max(0, Math.min(WORLD_W - VIEW_W, camera.x));
+  camera.y = Math.max(0, Math.min(WORLD_H - VIEW_H, camera.y));
+}
+
+function checkLevelUp() {
+  while (snake.level < LEVELS.length - 1 && snake.exp >= LEVELS[snake.level + 1]) {
+    snake.exp -= LEVELS[snake.level + 1];
+    snake.level++;
+    snake.segmentCount += 4;
+    snake.headSize += 1.5;
+    snake.bodyWidth += 1;
+    snake.segmentSpacing += 0.8;
+    snake.speed += 0.15;
+    snake.sprintSpeed += 0.2;
+    snake.hungerRate *= 0.95;
+
+    // Add new segments
+    const last = snake.segments[snake.segments.length - 1];
+    for (let i = 0; i < 4; i++) {
+      snake.segments.push({ x: last.x, y: last.y });
+    }
+
+    // Level up effect
+    for (let j = 0; j < 20; j++) {
+      const angle = (j / 20) * Math.PI * 2;
+      particles.push({
+        x: snake.x, y: snake.y,
+        vx: Math.cos(angle) * 3,
+        vy: Math.sin(angle) * 3,
+        life: 40,
+        color: '#6fcf57',
+        size: 4 + Math.random() * 3,
+      });
+    }
+    particles.push({
+      x: snake.x, y: snake.y - 30,
+      vx: 0, vy: -1,
+      life: 70,
+      text: `升级! Lv.${snake.level}`,
+      color: '#6fcf57',
+      size: 16,
+    });
+  }
+}
+
+// ==================== DRAW ====================
+function draw() {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+
+  // Background - ocean around island
+  ctx.fillStyle = '#1a6b8a';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  ctx.save();
+  ctx.translate(-camera.x, -camera.y);
+
+  // Draw island base (sandy edge + green interior)
+  drawIsland();
+
+  // Water ponds
+  for (const w of waterTiles) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(w.x, w.y, w.rx, w.ry, 0, 0, Math.PI * 2);
+    const waterGrad = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, Math.max(w.rx, w.ry));
+    waterGrad.addColorStop(0, 'rgba(30, 120, 180, 0.8)');
+    waterGrad.addColorStop(0.7, 'rgba(20, 90, 140, 0.7)');
+    waterGrad.addColorStop(1, 'rgba(15, 70, 110, 0.5)');
+    ctx.fillStyle = waterGrad;
+    ctx.fill();
+    // Shimmer
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = '#88ccee';
+    const shimX = w.x + Math.cos(time * 0.03 + w.shimmer) * w.rx * 0.3;
+    const shimY = w.y + Math.sin(time * 0.02 + w.shimmer) * w.ry * 0.3;
+    ctx.beginPath();
+    ctx.ellipse(shimX, shimY, 8, 4, time * 0.01, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Flowers (below everything)
+  for (const f of flowers) {
+    ctx.fillStyle = f.color;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffaa';
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.size * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rocks
+  for (const r of rocks) {
+    const rGrad = ctx.createRadialGradient(r.x - r.r*0.3, r.y - r.r*0.3, 0, r.x, r.y, r.r);
+    rGrad.addColorStop(0, `rgb(${r.shade+40},${r.shade+35},${r.shade+30})`);
+    rGrad.addColorStop(1, `rgb(${r.shade-10},${r.shade-15},${r.shade-20})`);
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.ellipse(r.x, r.y, r.r, r.r * 0.75, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bushes
+  for (const b of bushes) {
+    ctx.fillStyle = `rgb(30,${b.green},25)`;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgb(40,${b.green+20},35)`;
+    ctx.beginPath();
+    ctx.arc(b.x - b.r*0.3, b.y - b.r*0.2, b.r*0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Coins
+  for (const c of coins) {
+    const bobY = Math.sin(c.bobTimer) * 3;
+    ctx.save();
+    ctx.translate(c.x, c.y + bobY);
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 7, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Coin
+    const coinGrad = ctx.createRadialGradient(-2, -2, 0, 0, 0, 8);
+    coinGrad.addColorStop(0, '#fff7a0');
+    coinGrad.addColorStop(0.5, '#ffd700');
+    coinGrad.addColorStop(1, '#cc9900');
+    ctx.fillStyle = coinGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, c.value > 2 ? 9 : 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#aa7700';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // $ symbol
+    ctx.fillStyle = '#aa7700';
+    ctx.font = `bold ${c.value > 2 ? 11 : 9}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('$', 0, 1);
+    // Sparkle
+    if (Math.sin(c.sparkle) > 0.8) {
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.beginPath();
+      ctx.arc(-3, -3, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Preys
+  for (const p of preys) {
+    drawPrey(p);
+  }
+
+  // Snake
+  if (snake && snake.alive) {
+    drawSnake();
+  }
+
+  // Tree canopies (on top for depth)
+  for (const t of trees) {
+    drawTree(t);
+  }
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = Math.min(1, p.life / 15);
+    if (p.text) {
+      ctx.font = `bold ${p.size}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillText(p.text, p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (p.life / 30), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+
+  // HUD
+  drawHUD();
+}
+
+function drawIsland() {
+  // Ocean is the canvas background, draw the island shape
+  ctx.save();
+
+  // Sandy beach border
+  ctx.fillStyle = '#c2b280';
+  ctx.beginPath();
+  ctx.moveTo(-10, -10);
+  ctx.lineTo(WORLD_W + 10, -10);
+  ctx.lineTo(WORLD_W + 10, WORLD_H + 10);
+  ctx.lineTo(-10, WORLD_H + 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Main green area
+  const grad = ctx.createRadialGradient(WORLD_W/2, WORLD_H/2, 100, WORLD_W/2, WORLD_H/2, WORLD_W*0.6);
+  grad.addColorStop(0, '#2d5a1e');
+  grad.addColorStop(0.6, '#1e4a15');
+  grad.addColorStop(0.85, '#3a6b2a');
+  grad.addColorStop(1, '#c2b280');
+  ctx.fillStyle = grad;
+  ctx.fillRect(10, 10, WORLD_W - 20, WORLD_H - 20);
+
+  // Grass texture dots
+  ctx.globalAlpha = 0.15;
+  for (let i = 0; i < 300; i++) {
+    const gx = 30 + Math.sin(i * 73.1) * (WORLD_W/2 - 40) + WORLD_W/2;
+    const gy = 30 + Math.cos(i * 91.7) * (WORLD_H/2 - 40) + WORLD_H/2;
+    ctx.fillStyle = i % 3 === 0 ? '#4a8c3a' : '#1a4a10';
+    ctx.fillRect(gx, gy, 3, 3);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawTree(t) {
+  const sway = Math.sin(time * 0.015 + t.sway) * 2;
+
+  if (t.type === 'palm') {
+    // Trunk
+    ctx.strokeStyle = '#8B6914';
+    ctx.lineWidth = t.trunk * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(t.x, t.y + 15);
+    ctx.quadraticCurveTo(t.x + sway * 2, t.y - 20, t.x + sway * 3, t.y - 40);
+    ctx.stroke();
+    // Leaves
+    for (let i = 0; i < 6; i++) {
+      const la = (i / 6) * Math.PI * 2 + time * 0.005;
+      ctx.strokeStyle = `rgb(30,${t.green + 20},20)`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      const lx = t.x + sway * 3;
+      const ly = t.y - 40;
+      ctx.moveTo(lx, ly);
+      ctx.quadraticCurveTo(
+        lx + Math.cos(la) * 25, ly + Math.sin(la) * 15 - 5,
+        lx + Math.cos(la) * 35 + sway, ly + Math.sin(la) * 25 + 5
+      );
+      ctx.stroke();
+    }
+  } else {
+    // Tree shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.beginPath();
+    ctx.ellipse(t.x + 5, t.y + 18, t.canopyR * 0.8, t.canopyR * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Trunk
+    ctx.fillStyle = '#6B4226';
+    ctx.fillRect(t.x - t.trunk/2, t.y - 5, t.trunk, 22);
+
+    // Canopy
+    const canopyGrad = ctx.createRadialGradient(
+      t.x - t.canopyR*0.2 + sway, t.y - t.canopyR*0.4,
+      t.canopyR * 0.1,
+      t.x + sway, t.y - t.canopyR * 0.2,
+      t.canopyR
+    );
+    canopyGrad.addColorStop(0, `rgb(50,${t.green+40},30)`);
+    canopyGrad.addColorStop(0.5, `rgb(30,${t.green},20)`);
+    canopyGrad.addColorStop(1, `rgb(20,${t.green-20},15)`);
+    ctx.fillStyle = canopyGrad;
+    ctx.beginPath();
+    ctx.arc(t.x + sway, t.y - t.canopyR * 0.3, t.canopyR, 0, Math.PI * 2);
+    ctx.fill();
+    // Highlight
+    ctx.fillStyle = `rgba(80,${t.green+60},50,0.3)`;
+    ctx.beginPath();
+    ctx.arc(t.x + sway - t.canopyR*0.2, t.y - t.canopyR*0.5, t.canopyR*0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPrey(p) {
+  const info = PREY_TYPES[p.type];
+  const s = info.size;
+  const bob = Math.sin(p.animTimer * 0.1) * 2;
+  const facing = p.vx >= 0 ? 1 : -1;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(0, s * 0.6, s * 0.5, s * 0.15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (p.type === 'mouse') {
+    // Body
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(0, bob, s, s * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Ears
+    ctx.fillStyle = '#a08060';
+    ctx.beginPath();
+    ctx.arc(-s*0.5*facing, bob - s*0.5, s*0.3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s*0.2*facing, bob - s*0.5, s*0.3, 0, Math.PI*2);
+    ctx.fill();
+    // Inner ears
+    ctx.fillStyle = '#d4a0a0';
+    ctx.beginPath();
+    ctx.arc(-s*0.5*facing, bob - s*0.5, s*0.15, 0, Math.PI*2);
+    ctx.fill();
+    // Eye
+    ctx.fillStyle = '#222';
+    ctx.beginPath();
+    ctx.arc(s*0.4*facing, bob - s*0.15, 2, 0, Math.PI*2);
+    ctx.fill();
+    // Tail
+    ctx.strokeStyle = '#a08060';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-s*0.8*facing, bob);
+    ctx.quadraticCurveTo(-s*1.2*facing, bob - 5 + Math.sin(p.animTimer*0.15)*3, -s*1.4*facing, bob - 2);
+    ctx.stroke();
+  }
+  else if (p.type === 'bird') {
+    const wingFlap = Math.sin(p.animTimer * 0.2) * 8;
+    // Body
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(0, bob - 3, s * 0.7, s * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Head
+    ctx.fillStyle = '#b8752e';
+    ctx.beginPath();
+    ctx.arc(s*0.5*facing, bob - s*0.4, s * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    // Wing
+    ctx.fillStyle = '#a06828';
+    ctx.beginPath();
+    ctx.moveTo(-s*0.2*facing, bob - 5);
+    ctx.lineTo(-s*0.1*facing - 8, bob - 10 + wingFlap);
+    ctx.lineTo(s*0.3*facing, bob - 4);
+    ctx.closePath();
+    ctx.fill();
+    // Beak
+    ctx.fillStyle = '#ff9933';
+    ctx.beginPath();
+    ctx.moveTo(s*0.75*facing, bob - s*0.4);
+    ctx.lineTo(s*1.0*facing, bob - s*0.35);
+    ctx.lineTo(s*0.75*facing, bob - s*0.25);
+    ctx.closePath();
+    ctx.fill();
+    // Eye
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(s*0.55*facing, bob - s*0.45, 1.5, 0, Math.PI*2);
+    ctx.fill();
+  }
+  else if (p.type === 'rabbit') {
+    // Body
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(0, bob, s, s * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Head
+    ctx.fillStyle = '#c4a882';
+    ctx.beginPath();
+    ctx.arc(s*0.6*facing, bob - s*0.2, s * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    // Ears
+    ctx.fillStyle = '#c4a882';
+    ctx.beginPath();
+    ctx.ellipse(s*0.4*facing, bob - s*0.9, s*0.15, s*0.4, facing * 0.2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(s*0.7*facing, bob - s*0.85, s*0.15, s*0.38, facing * -0.1, 0, Math.PI*2);
+    ctx.fill();
+    // Inner ears
+    ctx.fillStyle = '#e8c0c0';
+    ctx.beginPath();
+    ctx.ellipse(s*0.4*facing, bob - s*0.85, s*0.08, s*0.25, facing * 0.2, 0, Math.PI*2);
+    ctx.fill();
+    // Eye
+    ctx.fillStyle = '#331111';
+    ctx.beginPath();
+    ctx.arc(s*0.75*facing, bob - s*0.25, 2.5, 0, Math.PI*2);
+    ctx.fill();
+    // Tail
+    ctx.fillStyle = '#e8dcd0';
+    ctx.beginPath();
+    ctx.arc(-s*0.9*facing, bob - s*0.1, s*0.2, 0, Math.PI*2);
+    ctx.fill();
+  }
+  else if (p.type === 'frog') {
+    // Body
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(0, bob, s * 0.8, s * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Belly
+    ctx.fillStyle = '#90ee90';
+    ctx.beginPath();
+    ctx.ellipse(0, bob + s*0.15, s * 0.5, s * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Eyes (bulging)
+    ctx.fillStyle = '#228B22';
+    ctx.beginPath();
+    ctx.arc(-s*0.35, bob - s*0.45, s*0.25, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s*0.35, bob - s*0.45, s*0.25, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(-s*0.35, bob - s*0.45, s*0.1, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(s*0.35, bob - s*0.45, s*0.1, 0, Math.PI*2);
+    ctx.fill();
+    // Legs
+    ctx.strokeStyle = '#1a7a1a';
+    ctx.lineWidth = 2;
+    const legBob = Math.sin(p.animTimer * 0.08) * 3;
+    ctx.beginPath();
+    ctx.moveTo(-s*0.6, bob + s*0.2);
+    ctx.lineTo(-s*0.9, bob + s*0.6 + legBob);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(s*0.6, bob + s*0.2);
+    ctx.lineTo(s*0.9, bob + s*0.6 - legBob);
+    ctx.stroke();
+  }
+  else if (p.type === 'fish') {
+    const swimBob = Math.sin(p.animTimer * 0.12) * 3;
+    // Body
+    ctx.fillStyle = info.color;
+    ctx.beginPath();
+    ctx.ellipse(0, swimBob, s, s * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Tail
+    ctx.fillStyle = '#3a72a4';
+    ctx.beginPath();
+    ctx.moveTo(-s*0.8*facing, swimBob);
+    ctx.lineTo(-s*1.3*facing, swimBob - s*0.4);
+    ctx.lineTo(-s*1.3*facing, swimBob + s*0.4);
+    ctx.closePath();
+    ctx.fill();
+    // Eye
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(s*0.4*facing, swimBob - s*0.1, 3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#111';
+    ctx.beginPath();
+    ctx.arc(s*0.45*facing, swimBob - s*0.1, 1.5, 0, Math.PI*2);
+    ctx.fill();
+    // Scales shimmer
+    ctx.fillStyle = 'rgba(135,206,250,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(s*0.1, swimBob - s*0.15, s*0.4, s*0.15, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Alert indicator
+  if (p.alert) {
+    ctx.fillStyle = '#ff4444';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', 0, bob - s - 5);
+  }
+
+  ctx.restore();
+}
+
+function drawSnake() {
+  const skin = SKINS.find(s => s.id === activeSkin);
+
+  // Draw body segments (from tail to head)
+  for (let i = snake.segments.length - 1; i >= 1; i--) {
+    const seg = snake.segments[i];
+    const prevSeg = snake.segments[i - 1];
+    const t = 1 - (i / snake.segments.length);
+    const width = snake.bodyWidth * (0.4 + t * 0.6);
+
+    // Body segment
+    const segAngle = Math.atan2(prevSeg.y - seg.y, prevSeg.x - seg.x);
+
+    ctx.save();
+    ctx.translate(seg.x, seg.y);
+    ctx.rotate(segAngle);
+
+    // Main body
+    const bodyGrad = ctx.createLinearGradient(0, -width, 0, width);
+    bodyGrad.addColorStop(0, skin.color2);
+    bodyGrad.addColorStop(0.3, skin.color1);
+    bodyGrad.addColorStop(0.5, skin.belly);
+    bodyGrad.addColorStop(0.7, skin.color1);
+    bodyGrad.addColorStop(1, skin.color2);
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, snake.segmentSpacing * 0.65, width, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Scale pattern
+    if (i % 3 === 0) {
+      ctx.fillStyle = `rgba(255,255,255,0.08)`;
+      ctx.beginPath();
+      ctx.ellipse(0, -width * 0.2, width * 0.4, width * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Head
+  ctx.save();
+  ctx.translate(snake.x, snake.y);
+  ctx.rotate(snake.angle);
+
+  const hs = snake.headSize;
+
+  // Head shape
+  const headGrad = ctx.createRadialGradient(-hs*0.2, 0, 0, 0, 0, hs * 1.2);
+  headGrad.addColorStop(0, skin.color1);
+  headGrad.addColorStop(0.7, skin.color2);
+  headGrad.addColorStop(1, skin.color2);
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.ellipse(hs * 0.2, 0, hs * 1.1, hs * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Top of head highlight
+  ctx.fillStyle = `rgba(255,255,255,0.1)`;
+  ctx.beginPath();
+  ctx.ellipse(0, -hs*0.3, hs*0.6, hs*0.25, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Eyes
+  const eyeY = hs * 0.35;
+  const eyeX = hs * 0.4;
+  const eyeR = hs * 0.22;
+  for (const side of [-1, 1]) {
+    // Eye socket
+    ctx.fillStyle = '#1a3a1a';
+    ctx.beginPath();
+    ctx.ellipse(eyeX, eyeY * side, eyeR + 1, eyeR + 1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Eye
+    if (snake.eyeBlink > 0) {
+      ctx.fillStyle = skin.color1;
+      ctx.beginPath();
+      ctx.ellipse(eyeX, eyeY * side, eyeR, 1, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#c8e840';
+      ctx.beginPath();
+      ctx.arc(eyeX, eyeY * side, eyeR, 0, Math.PI * 2);
+      ctx.fill();
+      // Slit pupil
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.ellipse(eyeX + 1, eyeY * side, eyeR * 0.25, eyeR * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Eye highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.arc(eyeX - 1, eyeY * side - eyeR * 0.3, eyeR * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Nostrils
+  ctx.fillStyle = '#0a2a0a';
+  ctx.beginPath();
+  ctx.arc(hs * 1.0, -hs * 0.15, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(hs * 1.0, hs * 0.15, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tongue
+  if (snake.tongueOut) {
+    ctx.strokeStyle = '#cc3333';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(hs * 1.1, 0);
+    ctx.lineTo(hs * 1.1 + 10, 0);
+    // Forked
+    ctx.moveTo(hs * 1.1 + 10, 0);
+    ctx.lineTo(hs * 1.1 + 15, -3);
+    ctx.moveTo(hs * 1.1 + 10, 0);
+    ctx.lineTo(hs * 1.1 + 15, 3);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawHUD() {
+  const padding = 15;
+
+  // Top-left: Level & Exp bar
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 25, 10, 0.8)';
+  ctx.strokeStyle = 'rgba(70, 140, 63, 0.6)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, padding, padding, 220, 70, 10, true, true);
+
+  ctx.fillStyle = '#6fcf57';
+  ctx.font = 'bold 16px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Lv.${snake.level} 蛇`, padding + 12, padding + 22);
+
+  // Exp bar
+  const expBarX = padding + 12;
+  const expBarY = padding + 32;
+  const expBarW = 196;
+  const expBarH = 10;
+  const nextLevelExp = snake.level < LEVELS.length - 1 ? LEVELS[snake.level + 1] : LEVELS[LEVELS.length - 1];
+  const expPercent = Math.min(1, snake.exp / nextLevelExp);
+
+  ctx.fillStyle = '#1a3a1a';
+  roundRect(ctx, expBarX, expBarY, expBarW, expBarH, 4, true, false);
+  if (expPercent > 0) {
+    const expGrad = ctx.createLinearGradient(expBarX, 0, expBarX + expBarW * expPercent, 0);
+    expGrad.addColorStop(0, '#4a8c3f');
+    expGrad.addColorStop(1, '#6fcf57');
+    ctx.fillStyle = expGrad;
+    roundRect(ctx, expBarX, expBarY, expBarW * expPercent, expBarH, 4, true, false);
+  }
+  ctx.fillStyle = '#b0c4a8';
+  ctx.font = '11px Arial';
+  ctx.fillText(`EXP: ${snake.exp} / ${nextLevelExp}`, expBarX, expBarY + 22);
+
+  // Coins
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 14px Arial';
+  ctx.fillText(`金币: ${snake.coins}`, expBarX + 110, expBarY + 22);
+
+  ctx.restore();
+
+  // Top-right: Hunger bar
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 25, 10, 0.8)';
+  ctx.strokeStyle = 'rgba(70, 140, 63, 0.6)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, VIEW_W - padding - 180, padding, 180, 45, 10, true, true);
+
+  ctx.fillStyle = '#e0e0e0';
+  ctx.font = 'bold 13px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillText('饱腹度', VIEW_W - padding - 168, padding + 18);
+
+  const hungerBarX = VIEW_W - padding - 168;
+  const hungerBarY = padding + 24;
+  const hungerBarW = 156;
+  const hungerBarH = 10;
+  ctx.fillStyle = '#3a1a1a';
+  roundRect(ctx, hungerBarX, hungerBarY, hungerBarW, hungerBarH, 4, true, false);
+
+  const hungerPercent = snake.hunger / 100;
+  const hungerColor = hungerPercent > 0.5 ? '#4a8c3f' : hungerPercent > 0.25 ? '#cc9900' : '#cc3333';
+  ctx.fillStyle = hungerColor;
+  roundRect(ctx, hungerBarX, hungerBarY, hungerBarW * hungerPercent, hungerBarH, 4, true, false);
+
+  ctx.restore();
+
+  // Bottom-left: Kill counts
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 25, 10, 0.7)';
+  roundRect(ctx, padding, VIEW_H - padding - 30, 280, 25, 8, true, false);
+  ctx.font = '12px Arial';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#b0c4a8';
+  const killText = `鼠:${snake.kills.mouse} 鸟:${snake.kills.bird} 兔:${snake.kills.rabbit} 蛙:${snake.kills.frog} 鱼:${snake.kills.fish}`;
+  ctx.fillText(killText, padding + 10, VIEW_H - padding - 12);
+  ctx.restore();
+
+  // Sprint indicator
+  if (snake.sprinting) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,200,0,0.8)';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('冲刺中!', VIEW_W / 2, VIEW_H - 20);
+    ctx.restore();
+  }
+
+  // Mini-map
+  drawMiniMap();
+}
+
+function drawMiniMap() {
+  const mw = 120, mh = 90;
+  const mx = VIEW_W - mw - 15;
+  const my = VIEW_H - mh - 15;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 25, 10, 0.8)';
+  ctx.strokeStyle = 'rgba(70, 140, 63, 0.5)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, mx, my, mw, mh, 6, true, true);
+
+  // Island
+  ctx.fillStyle = '#2d5a1e';
+  ctx.fillRect(mx + 3, my + 3, mw - 6, mh - 6);
+
+  // Snake position
+  const sx = mx + 3 + (snake.x / WORLD_W) * (mw - 6);
+  const sy = my + 3 + (snake.y / WORLD_H) * (mh - 6);
+  ctx.fillStyle = '#6fcf57';
+  ctx.beginPath();
+  ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Preys
+  ctx.fillStyle = '#ffaa44';
+  for (const p of preys) {
+    const px = mx + 3 + (p.x / WORLD_W) * (mw - 6);
+    const py = my + 3 + (p.y / WORLD_H) * (mh - 6);
+    ctx.fillRect(px - 1, py - 1, 2, 2);
+  }
+
+  // Coins
+  ctx.fillStyle = '#ffd700';
+  for (const c of coins) {
+    const cx2 = mx + 3 + (c.x / WORLD_W) * (mw - 6);
+    const cy2 = my + 3 + (c.y / WORLD_H) * (mh - 6);
+    ctx.fillRect(cx2 - 0.5, cy2 - 0.5, 1, 1);
+  }
+
+  // View rect
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1;
+  const vrx = mx + 3 + (camera.x / WORLD_W) * (mw - 6);
+  const vry = my + 3 + (camera.y / WORLD_H) * (mh - 6);
+  const vrw = (VIEW_W / WORLD_W) * (mw - 6);
+  const vrh = (VIEW_H / WORLD_H) * (mh - 6);
+  ctx.strokeRect(vrx, vry, vrw, vrh);
+
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+
+// ==================== SHOP ====================
+function openShop() {
+  shopOpen = true;
+  document.getElementById('shop-screen').style.display = 'block';
+  document.getElementById('shop-coins').textContent = `金币: ${snake.coins}`;
+
+  const grid = document.getElementById('skin-grid');
+  grid.innerHTML = '';
+  for (const skin of SKINS) {
+    const card = document.createElement('div');
+    card.className = 'skin-card' + (skin.owned ? ' owned' : '') + (skin.id === activeSkin ? ' active' : '');
+    card.innerHTML = `
+      <div class="skin-preview" style="background: linear-gradient(135deg, ${skin.color1}, ${skin.color2}); border: 2px solid ${skin.belly};"></div>
+      <div class="skin-name">${skin.name}</div>
+      <div class="skin-price">${skin.owned ? (skin.id === activeSkin ? '使用中' : '已拥有') : `${skin.price} 金币`}</div>
+    `;
+    card.onclick = () => handleSkinClick(skin);
+    grid.appendChild(card);
+  }
+}
+
+function closeShop() {
+  shopOpen = false;
+  document.getElementById('shop-screen').style.display = 'none';
+}
+
+function handleSkinClick(skin) {
+  if (skin.owned) {
+    activeSkin = skin.id;
+    openShop(); // Refresh
+  } else if (snake.coins >= skin.price) {
+    snake.coins -= skin.price;
+    skin.owned = true;
+    activeSkin = skin.id;
+    openShop(); // Refresh
+  }
+}
+
+// ==================== SCREENS ====================
+function showDeathScreen() {
+  document.getElementById('death-screen').style.display = 'block';
+  document.getElementById('death-stats').innerHTML = `
+    等级: ${snake.level}<br>
+    总经验: ${snake.totalExp}<br>
+    捕猎数: 鼠${snake.kills.mouse} 鸟${snake.kills.bird} 兔${snake.kills.rabbit} 蛙${snake.kills.frog} 鱼${snake.kills.fish}<br>
+    金币: ${snake.coins}
+  `;
+}
+
+// ==================== GAME LOOP ====================
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+function startGame() {
+  document.getElementById('start-screen').style.display = 'none';
+  snake = createSnake();
+  initSnakeSegments();
+  generateWorld();
+  preys = [];
+  coins = [];
+  particles = [];
+  spawnPrey();
+  spawnCoins();
+  gameRunning = true;
+}
+
+function restartGame() {
+  document.getElementById('death-screen').style.display = 'none';
+  // Reset skins ownership on restart (keep purchased)
+  snake = createSnake();
+  initSnakeSegments();
+  generateWorld();
+  preys = [];
+  coins = [];
+  particles = [];
+  spawnPrey();
+  spawnCoins();
+  gameRunning = true;
+}
+
+// ==================== INPUT ====================
+document.addEventListener('keydown', (e) => {
+  keys[e.key] = true;
+  if (e.key === 'b' || e.key === 'B') {
+    if (gameRunning && snake && snake.alive) {
+      if (shopOpen) closeShop();
+      else openShop();
+    }
+  }
+  if (e.key === 'Escape') {
+    if (shopOpen) closeShop();
+  }
+  // Prevent scrolling
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) {
+    e.preventDefault();
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  keys[e.key] = false;
+});
+
+// Start the render loop (game waits for start button)
+gameLoop();
+</script>
+</body>
+</html>
