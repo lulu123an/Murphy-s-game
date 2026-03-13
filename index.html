@@ -129,7 +129,7 @@ canvas.height = VIEW_H;
 
 // ==================== SKINS ====================
 const SKINS = [
-  { id: 'green', name: '翠绿蛇', color1: '#2d8c2d', color2: '#1a5c1a', belly: '#8fbc8f', price: 0, owned: true },
+  { id: 'green', name: '翠绿蛇', color1: '#44cc44', color2: '#228822', belly: '#ccffaa', price: 0, owned: true },
   { id: 'golden', name: '金鳞蛇', color1: '#daa520', color2: '#b8860b', belly: '#ffe4b5', price: 50, owned: false },
   { id: 'crimson', name: '赤焰蛇', color1: '#cc3333', color2: '#8b0000', belly: '#ff9999', price: 80, owned: false },
   { id: 'azure', name: '碧海蛇', color1: '#2288cc', color2: '#155a8a', belly: '#87ceeb', price: 80, owned: false },
@@ -1001,6 +1001,22 @@ function drawPrey(p) {
 function drawSnake() {
   const skin = SKINS.find(s => s.id === activeSkin);
 
+  // Glow effect under snake for visibility
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.shadowColor = '#aaff66';
+  ctx.shadowBlur = 18;
+  for (let i = snake.segments.length - 1; i >= 0; i--) {
+    const seg = snake.segments[i];
+    const t = 1 - (i / snake.segments.length);
+    const r = snake.bodyWidth * (0.4 + t * 0.6) + 4;
+    ctx.fillStyle = '#aaff66';
+    ctx.beginPath();
+    ctx.arc(seg.x, seg.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
   // Draw body segments (from tail to head)
   for (let i = snake.segments.length - 1; i >= 1; i--) {
     const seg = snake.segments[i];
@@ -1014,6 +1030,13 @@ function drawSnake() {
     ctx.save();
     ctx.translate(seg.x, seg.y);
     ctx.rotate(segAngle);
+
+    // Outline for visibility
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, snake.segmentSpacing * 0.65 + 1, width + 1, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
     // Main body
     const bodyGrad = ctx.createLinearGradient(0, -width, 0, width);
@@ -1029,7 +1052,7 @@ function drawSnake() {
 
     // Scale pattern
     if (i % 3 === 0) {
-      ctx.fillStyle = `rgba(255,255,255,0.08)`;
+      ctx.fillStyle = `rgba(255,255,255,0.15)`;
       ctx.beginPath();
       ctx.ellipse(0, -width * 0.2, width * 0.4, width * 0.3, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1038,12 +1061,32 @@ function drawSnake() {
     ctx.restore();
   }
 
+  // Arrow indicator above head
+  ctx.save();
+  const arrowBob = Math.sin(time * 0.08) * 4;
+  ctx.translate(snake.x, snake.y - snake.headSize * 2.5 - 10 + arrowBob);
+  ctx.fillStyle = 'rgba(170, 255, 100, 0.8)';
+  ctx.beginPath();
+  ctx.moveTo(0, 6);
+  ctx.lineTo(-5, -2);
+  ctx.lineTo(5, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
   // Head
   ctx.save();
   ctx.translate(snake.x, snake.y);
   ctx.rotate(snake.angle);
 
   const hs = snake.headSize;
+
+  // Head outline
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(hs * 0.2, 0, hs * 1.1 + 1, hs * 0.8 + 1, 0, 0, Math.PI * 2);
+  ctx.stroke();
 
   // Head shape
   const headGrad = ctx.createRadialGradient(-hs*0.2, 0, 0, 0, 0, hs * 1.2);
